@@ -1,14 +1,82 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useContext, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import CartContext from '../context/CartContext';
 import AuthContext from '../context/AuthContext';
-import { CreditCard, CheckCircle, Copy, Check, ShoppingBag, ArrowRight, Sparkles } from 'lucide-react';
+import { useToast } from '../context/ToastContext';
+import { CreditCard, CheckCircle, Copy, Check, ShoppingBag, ArrowRight, Sparkles, Tag, X } from 'lucide-react';
 
 export const Checkout = () => {
   const navigate = useNavigate();
-  const { cartItems, prices, couponCode, clearCart } = useContext(CartContext);
+  const { cartItems, prices, couponCode, clearCart, applyCoupon, removeCoupon } = useContext(CartContext);
   const { user } = useContext(AuthContext);
+  const toast = useToast();
+
+  // Coupon picker state
+  const [couponInput, setCouponInput] = useState('');
+  const [availableCoupons, setAvailableCoupons] = useState([]);
+  const [couponsLoading, setCouponsLoading] = useState(false);
+  const [showCouponList, setShowCouponList] = useState(false);
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const couponBoxRef = useRef(null);
+
+  useEffect(() => {
+    const fetchActiveCoupons = async () => {
+      setCouponsLoading(true);
+      try {
+        const { data } = await axios.get('/api/coupons/active');
+        setAvailableCoupons(Array.isArray(data) ? data : []);
+      } catch (_) {
+        setAvailableCoupons([]);
+      } finally {
+        setCouponsLoading(false);
+      }
+    };
+    fetchActiveCoupons();
+  }, []);
+
+  useEffect(() => {
+    if (!showCouponList) return;
+    const handleOutside = (e) => {
+      if (couponBoxRef.current && !couponBoxRef.current.contains(e.target)) {
+        setShowCouponList(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showCouponList]);
+
+  const handleApplyCouponCode = async (rawCode) => {
+    const code = String(rawCode || couponInput).trim().toUpperCase();
+    if (!code) {
+      toast.warning('Please enter or select a coupon code.');
+      return;
+    }
+    if (!user) {
+      toast.warning('Please log in to apply a coupon code.');
+      return;
+    }
+    setApplyingCoupon(true);
+    try {
+      const result = await applyCoupon(code);
+      if (result.success) {
+        toast.success(result.message);
+        setCouponInput(code);
+        setShowCouponList(false);
+      } else {
+        toast.error(result.message);
+      }
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
+  const formatCouponOffer = (c) => {
+    if (c.discountType === 'Percentage') return `${c.discountValue}% OFF`;
+    if (c.discountType === 'Fixed') return `₹${c.discountValue} OFF`;
+    if (c.discountType === 'FreeShipping') return 'FREE SHIPPING';
+    return 'OFFER';
+  };
 
   // Address Form State
   const [address, setAddress] = useState('');
@@ -533,6 +601,135 @@ export const Checkout = () => {
                   </span>
                 </div>
               ))}
+            </div>
+
+            {/* Coupon Code Field & Available Coupons Dropdown */}
+            <div ref={couponBoxRef} className="relative mb-4 pt-3 border-t border-brand-border dark:border-zinc-700">
+              <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-2">
+                <Tag size={12} className="text-[#B08D57]" /> Apply Coupon Code
+              </label>
+
+              {couponCode ? (
+                <div className="flex items-center justify-between gap-2 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-lg px-3 py-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CheckCircle size={15} className="text-emerald-600 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300 truncate">{couponCode} applied</p>
+                      {prices.promoDiscount > 0 && (
+                        <p className="text-[10px] text-emerald-700 dark:text-emerald-400">
+                          You saved ₹{prices.promoDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      removeCoupon();
+                      setCouponInput('');
+                      toast.info('Coupon removed.');
+                    }}
+                    className="text-emerald-700 hover:text-red-600 p-1 transition"
+                    aria-label="Remove coupon"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={couponInput}
+                    onFocus={() => setShowCouponList(true)}
+                    onClick={() => setShowCouponList(true)}
+                    onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleApplyCouponCode(couponInput);
+                      }
+                    }}
+                    placeholder="Enter or tap to view coupons"
+                    className="flex-1 min-w-0 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 focus:border-[#B08D57] rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wide outline-none text-[#0B1A30] dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={applyingCoupon}
+                    onClick={() => handleApplyCouponCode(couponInput)}
+                    className="bg-[#0B1A30] hover:bg-[#B08D57] hover:text-[#0B1A30] disabled:opacity-60 text-white px-4 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition shrink-0"
+                  >
+                    {applyingCoupon ? '...' : 'Apply'}
+                  </button>
+                </div>
+              )}
+
+              {/* Dropdown list of available active coupons */}
+              {!couponCode && showCouponList && (
+                <div className="absolute left-0 right-0 top-full mt-2 bg-white dark:bg-zinc-900 border border-[#B08D57]/30 rounded-xl shadow-2xl z-30 overflow-hidden">
+                  <div className="px-3.5 py-2 bg-[#FAF7F0] dark:bg-zinc-800 border-b border-[#B08D57]/20 flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#0B1A30] dark:text-[#B08D57]">
+                      Available Coupons
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowCouponList(false)}
+                      className="text-gray-400 hover:text-gray-700 dark:hover:text-white"
+                      aria-label="Close coupons"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                  <div className="max-h-56 overflow-y-auto divide-y divide-gray-100 dark:divide-zinc-800">
+                    {couponsLoading ? (
+                      <p className="text-xs text-gray-400 text-center py-4">Loading coupons...</p>
+                    ) : availableCoupons.length === 0 ? (
+                      <p className="text-xs text-gray-400 text-center py-4">No active coupons right now.</p>
+                    ) : (
+                      availableCoupons.map((c) => {
+                        const eligible = prices.itemsPrice >= (Number(c.minPurchaseAmount) || 0);
+                        const shortfall = Math.max(0, (Number(c.minPurchaseAmount) || 0) - prices.itemsPrice);
+                        return (
+                          <button
+                            key={c._id || c.code}
+                            type="button"
+                            disabled={applyingCoupon}
+                            onClick={() => {
+                              setCouponInput(c.code);
+                              handleApplyCouponCode(c.code);
+                            }}
+                            className={`w-full text-left px-3.5 py-3 flex items-center justify-between gap-3 transition ${
+                              eligible
+                                ? 'hover:bg-[#FAF7F0] dark:hover:bg-zinc-800 cursor-pointer'
+                                : 'opacity-65 hover:bg-gray-50 dark:hover:bg-zinc-800/50 cursor-pointer'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-mono font-bold bg-[#0B1A30] text-[#B08D57] px-2 py-0.5 rounded">
+                                  {c.code}
+                                </span>
+                                <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                                  {formatCouponOffer(c)}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-gray-500 mt-1">
+                                {c.minPurchaseAmount > 0
+                                  ? eligible
+                                    ? `Min. order ₹${c.minPurchaseAmount}`
+                                    : `Add ₹${shortfall.toLocaleString('en-IN', { maximumFractionDigits: 0 })} more (min. ₹${c.minPurchaseAmount})`
+                                  : 'No minimum order'}
+                              </p>
+                            </div>
+                            <span className={`text-[10px] font-bold uppercase tracking-wider shrink-0 ${eligible ? 'text-[#B08D57]' : 'text-gray-400'}`}>
+                              {eligible ? 'Apply' : 'Locked'}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Calculations breakdown */}

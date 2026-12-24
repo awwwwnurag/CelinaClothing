@@ -91,6 +91,13 @@ export const CartProvider = ({ children }) => {
     setDiscountValue(0);
   };
 
+  // Remove applied coupon
+  const removeCoupon = () => {
+    setCouponCode('');
+    setDiscountType('');
+    setDiscountValue(0);
+  };
+
   // Add/Remove from Wishlist
   const toggleWishlist = (product) => {
     const exists = wishlistItems.some((item) => item._id === product._id);
@@ -168,6 +175,7 @@ export const CartProvider = ({ children }) => {
         clearCart,
         toggleWishlist,
         applyCoupon,
+        removeCoupon,
         prices: {
           itemsPrice,
           promoDiscount,

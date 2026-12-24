@@ -1,5 +1,36 @@
 import Coupon from '../models/Coupon.js';
 
+// @desc    Get active, non-expired coupons available to customers
+// @route   GET /api/coupons/active
+// @access  Public
+export const getActiveCoupons = async (req, res, next) => {
+  try {
+    const now = new Date();
+    const coupons = await Coupon.find({ isActive: true });
+    const available = coupons
+      .filter((c) => {
+        if (c.expiryDate && new Date(c.expiryDate) < now) return false;
+        if (c.usageLimit !== null && c.usageLimit !== undefined && (Number(c.usedCount) || 0) >= Number(c.usageLimit)) {
+          return false;
+        }
+        return true;
+      })
+      .map((c) => ({
+        _id: c._id,
+        code: c.code,
+        discountType: c.discountType,
+        discountValue: Number(c.discountValue) || 0,
+        minPurchaseAmount: Number(c.minPurchaseAmount) || 0,
+        expiryDate: c.expiryDate
+      }))
+      .sort((a, b) => a.minPurchaseAmount - b.minPurchaseAmount);
+
+    res.json(available);
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Get all coupons
 // @route   GET /api/coupons
 // @access  Private/Admin
