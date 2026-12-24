@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import AuthContext from '../context/AuthContext';
 import CartContext from '../context/CartContext';
+import { useToast } from '../context/ToastContext';
 
 const inputCls = 'w-full text-sm p-3 border-b border-gray-300 dark:border-gray-700 bg-transparent outline-none focus:border-brand-burgundy text-brand-dark dark:text-white placeholder-gray-400 transition';
 const labelCls = 'block text-[10px] uppercase font-bold text-gray-400 mb-0.5';
@@ -15,6 +16,7 @@ const labelCls = 'block text-[10px] uppercase font-bold text-gray-400 mb-0.5';
 export const Profile = () => {
   const { user, updateProfile, logout } = useContext(AuthContext);
   const { wishlistItems } = useContext(CartContext);
+  const toast = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -370,7 +372,13 @@ export const Profile = () => {
                           <button
                             onClick={async () => {
                               if (!window.confirm('Cancel this order?')) return;
-                              try { await axios.put(`/api/orders/${order._id}/status`, { status: 'Cancelled' }); fetchMyOrders(); } catch(_) {}
+                              try {
+                                await axios.put(`/api/orders/${order._id}/cancel`);
+                                toast.success('Order cancelled successfully.');
+                                fetchMyOrders();
+                              } catch (err) {
+                                toast.error(err.response?.data?.message || 'Failed to cancel order.');
+                              }
                             }}
                             className="border border-red-500 text-red-500 hover:bg-red-50 px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider transition"
                           >Cancel Order</button>
