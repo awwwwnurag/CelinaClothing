@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import CartContext from '../context/CartContext';
 import AuthContext from '../context/AuthContext';
-import { CreditCard, CheckCircle } from 'lucide-react';
+import { CreditCard, CheckCircle, Copy, Check, ShoppingBag, ArrowRight, Sparkles } from 'lucide-react';
 
 export const Checkout = () => {
   const navigate = useNavigate();
@@ -19,6 +19,19 @@ export const Checkout = () => {
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [confirmedOrder, setConfirmedOrder] = useState(null);
+  const [copiedOrderId, setCopiedOrderId] = useState(false);
+
+  const handleCopyOrderId = async () => {
+    if (!confirmedOrder?._id) return;
+    try {
+      await navigator.clipboard.writeText(confirmedOrder._id);
+      setCopiedOrderId(true);
+      setTimeout(() => setCopiedOrderId(false), 2000);
+    } catch (_) {
+      // Clipboard unavailable
+    }
+  };
 
   const loadRazorpayScript = () => {
     return new Promise((resolve) => {
@@ -109,9 +122,15 @@ export const Checkout = () => {
               };
 
               const { data } = await axios.post('/api/orders', paidOrderPayload, config);
+              setConfirmedOrder({
+                _id: data._id,
+                totalPrice: data.totalPrice ?? prices.totalPrice,
+                paymentMethod: 'Online',
+                itemCount: data.orderItems?.length || cartItems.length,
+                email: user?.email || ''
+              });
               clearCart();
-              alert('Payment successful and order placed! Order ID: ' + data._id);
-              navigate('/orders');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             } catch (err) {
               setError(err.response?.data?.message || 'Failed to verify online payment.');
             } finally {
@@ -124,7 +143,7 @@ export const Checkout = () => {
             contact: ''
           },
           theme: {
-            color: '#700d23' // Celina brand Burgundy color
+            color: '#0B1A30' // Celina brand Deep Navy color
           },
           modal: {
             ondismiss: () => {
@@ -138,9 +157,15 @@ export const Checkout = () => {
       } else {
         // Cash on Delivery (COD) flow
         const { data } = await axios.post('/api/orders', orderPayload, config);
+        setConfirmedOrder({
+          _id: data._id,
+          totalPrice: data.totalPrice ?? prices.totalPrice,
+          paymentMethod: 'COD',
+          itemCount: data.orderItems?.length || cartItems.length,
+          email: user?.email || ''
+        });
         clearCart();
-        alert('Order placed successfully! Order ID: ' + data._id);
-        navigate('/orders');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to place order. Try logging in again.');
@@ -151,6 +176,199 @@ export const Checkout = () => {
       }
     }
   };
+
+  if (confirmedOrder) {
+    const confettiDots = [
+      { left: '8%', top: '18%', delay: '0s', size: 'w-2 h-2', color: 'bg-[#B08D57]' },
+      { left: '18%', top: '10%', delay: '0.15s', size: 'w-1.5 h-3 rounded-sm rotate-12', color: 'bg-[#0B1A30]' },
+      { left: '28%', top: '22%', delay: '0.25s', size: 'w-2 h-2', color: 'bg-emerald-500' },
+      { left: '72%', top: '20%', delay: '0.1s', size: 'w-2 h-2', color: 'bg-[#B08D57]' },
+      { left: '82%', top: '12%', delay: '0.3s', size: 'w-1.5 h-3 rounded-sm -rotate-12', color: 'bg-[#0B1A30]' },
+      { left: '90%', top: '26%', delay: '0.2s', size: 'w-2 h-2', color: 'bg-emerald-500' },
+      { left: '14%', top: '34%', delay: '0.4s', size: 'w-1.5 h-1.5', color: 'bg-[#B08D57]/70' },
+      { left: '86%', top: '36%', delay: '0.35s', size: 'w-1.5 h-1.5', color: 'bg-[#B08D57]/70' }
+    ];
+
+    return (
+      <div className="max-w-lg mx-auto px-4 py-12 sm:py-20 pb-28 md:pb-20 font-Poppins">
+        <div className="relative overflow-hidden bg-white dark:bg-zinc-900 border border-[#B08D57]/30 rounded-2xl shadow-2xl p-6 sm:p-10 text-center space-y-6 order-confirm-card">
+          {/* Celebratory floating particles */}
+          <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+            {confettiDots.map((dot, idx) => (
+              <span
+                key={idx}
+                className={`absolute rounded-full ${dot.size} ${dot.color} order-confetti`}
+                style={{ left: dot.left, top: dot.top, animationDelay: dot.delay }}
+              />
+            ))}
+          </div>
+
+          {/* Animated checkmark crest */}
+          <div className="relative mx-auto w-24 h-24 flex items-center justify-center">
+            <span className="absolute inset-0 rounded-full bg-emerald-500/15 order-ripple" />
+            <span className="absolute inset-2 rounded-full bg-[#B08D57]/15 order-ripple-delayed" />
+            <svg className="relative w-20 h-20" viewBox="0 0 80 80" fill="none">
+              <circle
+                cx="40"
+                cy="40"
+                r="34"
+                stroke="#0B1A30"
+                strokeWidth="3"
+                className="order-circle-draw"
+              />
+              <circle
+                cx="40"
+                cy="40"
+                r="34"
+                fill="#0B1A30"
+                className="order-circle-fill"
+              />
+              <path
+                d="M25 41.5L35 51.5L56 30.5"
+                stroke="#B08D57"
+                strokeWidth="5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="order-check-draw"
+              />
+            </svg>
+          </div>
+
+          {/* Title & subtitle */}
+          <div className="relative space-y-2 order-fade-up" style={{ animationDelay: '0.35s' }}>
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.25em] text-[#B08D57]">
+              <Sparkles size={12} /> {confirmedOrder.paymentMethod === 'Online' ? 'Payment Successful' : 'Order Placed'}
+            </span>
+            <h2 className="font-['Cinzel'] text-2xl sm:text-3xl text-[#0B1A30] dark:text-white tracking-wider uppercase">
+              Thank You!
+            </h2>
+            <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+              Your order has been confirmed and is being prepared with care.
+              {confirmedOrder.email && (
+                <> A receipt has been sent to <span className="font-semibold text-gray-700 dark:text-gray-200">{confirmedOrder.email}</span>.</>
+              )}
+            </p>
+          </div>
+
+          {/* Order details summary */}
+          <div
+            className="relative bg-[#FAF7F0] dark:bg-zinc-800/70 border border-[#B08D57]/25 rounded-xl p-4 space-y-3 text-left order-fade-up"
+            style={{ animationDelay: '0.5s' }}
+          >
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#B08D57]/20">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Order ID</span>
+              <button
+                type="button"
+                onClick={handleCopyOrderId}
+                className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[#0B1A30] dark:text-white bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-700 px-2.5 py-1 rounded-md hover:border-[#B08D57] transition"
+                title="Copy Order ID"
+              >
+                <span className="max-w-[155px] sm:max-w-none truncate">{confirmedOrder._id}</span>
+                {copiedOrderId ? <Check size={13} className="text-emerald-600 shrink-0" /> : <Copy size={13} className="text-gray-400 shrink-0" />}
+              </button>
+            </div>
+            <div className="flex justify-between text-xs">
+              <span className="text-gray-500 font-medium">Payment</span>
+              <span className="font-bold text-[#0B1A30] dark:text-white">
+                {confirmedOrder.paymentMethod === 'Online' ? 'Paid Online (Razorpay)' : 'Cash on Delivery'}
+              </span>
+            </div>
+            <div className="flex justify-between text-xs">
+              <span className="text-gray-500 font-medium">Items</span>
+              <span className="font-bold text-[#0B1A30] dark:text-white">
+                {confirmedOrder.itemCount} {confirmedOrder.itemCount === 1 ? 'item' : 'items'}
+              </span>
+            </div>
+            <div className="flex justify-between text-sm pt-2 border-t border-[#B08D57]/20">
+              <span className="font-bold text-gray-700 dark:text-gray-200">Total Paid</span>
+              <span className="font-black text-[#0B1A30] dark:text-[#B08D57]">
+                ₹{Number(confirmedOrder.totalPrice).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              </span>
+            </div>
+          </div>
+
+          {/* Actions */}
+          <div className="relative flex flex-col sm:flex-row gap-3 pt-1 order-fade-up" style={{ animationDelay: '0.65s' }}>
+            <button
+              type="button"
+              onClick={() => navigate('/orders')}
+              className="flex-1 bg-[#0B1A30] hover:bg-[#B08D57] hover:text-[#0B1A30] text-white py-3.5 px-6 rounded-full text-xs font-bold uppercase tracking-wider transition flex items-center justify-center gap-2 shadow-md"
+            >
+              <ShoppingBag size={15} /> View My Orders
+            </button>
+            <Link
+              to="/shop"
+              className="flex-1 border border-[#B08D57] text-[#0B1A30] dark:text-[#B08D57] hover:bg-[#FAF7F0] dark:hover:bg-zinc-800 py-3.5 px-6 rounded-full text-xs font-bold uppercase tracking-wider transition flex items-center justify-center gap-2"
+            >
+              Continue Shopping <ArrowRight size={15} />
+            </Link>
+          </div>
+        </div>
+
+        <style>{`
+          .order-confirm-card {
+            animation: orderCardIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+          }
+          .order-circle-draw {
+            stroke-dasharray: 220;
+            stroke-dashoffset: 220;
+            animation: orderDrawCircle 0.6s ease-out forwards;
+          }
+          .order-circle-fill {
+            opacity: 0;
+            transform-origin: center;
+            animation: orderFillIn 0.35s ease-out 0.3s forwards;
+          }
+          .order-check-draw {
+            stroke-dasharray: 56;
+            stroke-dashoffset: 56;
+            animation: orderDrawCheck 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) 0.42s forwards;
+          }
+          .order-ripple {
+            animation: orderRipple 1.8s ease-out 0.35s infinite;
+          }
+          .order-ripple-delayed {
+            animation: orderRipple 1.8s ease-out 0.75s infinite;
+          }
+          .order-fade-up {
+            opacity: 0;
+            transform: translateY(12px);
+            animation: orderFadeUp 0.45s ease-out forwards;
+          }
+          .order-confetti {
+            opacity: 0;
+            animation: orderConfettiPop 1.4s ease-out forwards;
+          }
+          @keyframes orderCardIn {
+            from { opacity: 0; transform: scale(0.94) translateY(16px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+          }
+          @keyframes orderDrawCircle {
+            to { stroke-dashoffset: 0; }
+          }
+          @keyframes orderFillIn {
+            from { opacity: 0; transform: scale(0.85); }
+            to { opacity: 1; transform: scale(1); }
+          }
+          @keyframes orderDrawCheck {
+            to { stroke-dashoffset: 0; }
+          }
+          @keyframes orderRipple {
+            0% { transform: scale(0.75); opacity: 0.7; }
+            100% { transform: scale(1.35); opacity: 0; }
+          }
+          @keyframes orderFadeUp {
+            to { opacity: 1; transform: translateY(0); }
+          }
+          @keyframes orderConfettiPop {
+            0% { opacity: 0; transform: translateY(20px) scale(0.4); }
+            35% { opacity: 1; transform: translateY(-10px) scale(1); }
+            100% { opacity: 0; transform: translateY(-34px) scale(0.8) rotate(35deg); }
+          }
+        `}</style>
+      </div>
+    );
+  }
 
   if (cartItems.length === 0) {
     return (
