@@ -1,0 +1,11 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // All database reads/writes go through the Express backend using firebase-admin
+    // (which bypasses client rules). Deny all direct browser/public access.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

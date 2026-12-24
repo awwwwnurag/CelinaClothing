@@ -1,0 +1,50 @@
+import { createFirestoreModel } from '../utils/firestoreModel.js';
+
+const Product = createFirestoreModel('Product', 'products', {
+  defaults: {
+    subcategory: '',
+    gender: 'Women',
+    sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
+    colors: [],
+    price: 0.0,
+    discount: 0,
+    images: [],
+    stock: 0,
+    rating: 0.0,
+    featured: false,
+    trending: false,
+    bestSeller: false,
+    newArrival: false,
+    sale: false,
+    isActive: true,
+    collectionName: 'Regular',
+    season: 'All',
+    codAvailable: true,
+    returnAvailable: true,
+    freeDelivery: true,
+    careInstructions: 'Dry clean or gentle hand wash',
+    packContains: '1 Product',
+    manufacturerDetails: 'Celina Clothing Pvt Ltd',
+    countryOfOrigin: 'India',
+    colorImages: [],
+    fabric: '',
+    fashionTrends: '',
+    fit: '',
+    length: '',
+    multipackSet: '',
+    neck: '',
+    occasion: '',
+    pattern: '',
+    printPatternType: '',
+    sleeveLength: '',
+    sleeveStyling: '',
+    washCare: '',
+    sku: '',
+    barcode: '',
+    lowStockThreshold: 5
+  },
+  trimFields: ['name', 'category', 'subcategory', 'brand', 'collectionName', 'sku', 'barcode'],
+  cacheTtlMs: 2 * 60 * 1000 // 2-minute cache; invalidated immediately on any write
+});
+
+export default Product;
