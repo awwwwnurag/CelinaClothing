@@ -2,12 +2,9 @@ import React, { useState, useContext } from 'react';
 import { useGoogleLogin } from '@react-oauth/google';
 import { X, Eye, EyeOff } from 'lucide-react';
 import AuthContext from '../context/AuthContext';
-import axiosInstance from '../utils/axiosInstance';
 
 export const LoginPromptModal = ({ isOpen, onClose, onSuccess }) => {
   const { login, loginWithGoogle } = useContext(AuthContext);
-
-  console.log("LoginPromptModal rendering, isOpen:", isOpen);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -18,6 +15,27 @@ export const LoginPromptModal = ({ isOpen, onClose, onSuccess }) => {
   
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleError, setGoogleError] = useState('');
+
+  // Google Login Success Handler (sends accessToken for server-side verification)
+  const handleGoogleSuccess = async (tokenResponse) => {
+    setGoogleLoading(true);
+    setGoogleError('');
+    try {
+      await loginWithGoogle({ accessToken: tokenResponse.access_token });
+      if (onSuccess) onSuccess();
+      onClose();
+    } catch (err) {
+      setGoogleError(err.response?.data?.message || 'Google sign-in failed.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  // Hooks must ALWAYS be called before any conditional early return
+  const googleLogin = useGoogleLogin({
+    onSuccess: handleGoogleSuccess,
+    onError: () => setGoogleError('Google sign-in was cancelled or failed.')
+  });
 
   if (!isOpen) return null;
 
@@ -38,39 +56,6 @@ export const LoginPromptModal = ({ isOpen, onClose, onSuccess }) => {
       setLoading(false);
     }
   };
-
-  // Google Login Success Handler
-  const handleGoogleSuccess = async (tokenResponse) => {
-    setGoogleLoading(true);
-    setGoogleError('');
-    try {
-      // Exchange the access token for user info
-      const { data: googleUser } = await axiosInstance.get(
-        'https://www.googleapis.com/oauth2/v3/userinfo',
-        { headers: { Authorization: `Bearer ${tokenResponse.access_token}` } }
-      );
-
-      // Log in on backend
-      await loginWithGoogle({
-        googleId: googleUser.sub,
-        email: googleUser.email,
-        name: googleUser.name,
-        picture: googleUser.picture
-      });
-
-      if (onSuccess) onSuccess();
-      onClose();
-    } catch (err) {
-      setGoogleError(err.response?.data?.message || 'Google sign-in failed.');
-    } finally {
-      setGoogleLoading(false);
-    }
-  };
-
-  const googleLogin = useGoogleLogin({
-    onSuccess: handleGoogleSuccess,
-    onError: () => setGoogleError('Google sign-in was cancelled or failed.')
-  });
 
   const isFormValid = email.trim() !== '' && password.trim() !== '';
 
