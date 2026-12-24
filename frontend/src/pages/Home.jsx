@@ -23,19 +23,19 @@ export const Home = () => {
   useEffect(() => {
     const fetchHomeData = async () => {
       try {
-        const arrivalsRes = await axios.get('/api/products?limit=4&sort=newest');
+        const [arrivalsRes, bestSellersRes, trendingRes, featuredRes, bannersRes] = await Promise.all([
+          axios.get('/api/products?limit=4&sort=newest'),
+          axios.get('/api/products?limit=4&bestSeller=true'),
+          axios.get('/api/products?limit=4&trending=true'),
+          axios.get('/api/products?limit=4&featured=true'),
+          axios.get('/api/banners')
+        ]);
+
         setNewArrivals(arrivalsRes.data.products || []);
-
-        const bestSellersRes = await axios.get('/api/products?limit=4&bestSeller=true');
         setBestSellers(bestSellersRes.data.products || []);
-
-        const trendingRes = await axios.get('/api/products?limit=4&trending=true');
         setTrendingProducts(trendingRes.data.products || []);
-
-        const featuredRes = await axios.get('/api/products?limit=4&featured=true');
         setFeaturedProducts(featuredRes.data.products || []);
 
-        const bannersRes = await axios.get('/api/banners');
         const apiBanners = (bannersRes.data || []).filter(b => b.isActive);
         setBanners([
           {
