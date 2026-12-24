@@ -4,7 +4,7 @@ import axios from 'axios';
 import {
   User, ClipboardList, CheckCircle, Package, Truck, XCircle,
   MapPin, CreditCard, Tag, Plus, Trash2, Copy, Calendar, X,
-  Phone, Mail, Home, Briefcase, Heart, Bell, Download, Award, Wallet, RefreshCw, LogOut
+  Phone, Mail, Home, Briefcase, Heart, Bell, Download, Award, Wallet, RefreshCw, LogOut, AlertTriangle
 } from 'lucide-react';
 import AuthContext from '../context/AuthContext';
 import CartContext from '../context/CartContext';
@@ -90,6 +90,32 @@ export const Profile = () => {
   const [returnReasonDetail, setReturnReasonDetail] = useState('');
   const [returnSubmitting, setReturnSubmitting] = useState(false);
   const [returnError, setReturnError] = useState('');
+
+  // ─── Animated cancel-order modal state ───────────────────────────
+  const [cancelTargetOrder, setCancelTargetOrder] = useState(null);
+  const [cancellingOrder, setCancellingOrder] = useState(false);
+  const [cancelDone, setCancelDone] = useState(false);
+
+  const handleConfirmCancelOrder = async () => {
+    if (!cancelTargetOrder) return;
+    setCancellingOrder(true);
+    try {
+      await axios.put(`/api/orders/${cancelTargetOrder._id}/cancel`);
+      setCancelDone(true);
+      fetchMyOrders();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to cancel order.');
+      setCancelTargetOrder(null);
+    } finally {
+      setCancellingOrder(false);
+    }
+  };
+
+  const closeCancelModal = () => {
+    if (cancellingOrder) return;
+    setCancelTargetOrder(null);
+    setCancelDone(false);
+  };
 
   // ─── Fetch helpers ───────────────────────────────────────────────
   const fetchUserProfile = async () => {
@@ -370,15 +396,10 @@ export const Profile = () => {
                       {order.status === 'Processing' && (
                         <div className="flex justify-end pt-2">
                           <button
-                            onClick={async () => {
-                              if (!window.confirm('Cancel this order?')) return;
-                              try {
-                                await axios.put(`/api/orders/${order._id}/cancel`);
-                                toast.success('Order cancelled successfully.');
-                                fetchMyOrders();
-                              } catch (err) {
-                                toast.error(err.response?.data?.message || 'Failed to cancel order.');
-                              }
+                            type="button"
+                            onClick={() => {
+                              setCancelDone(false);
+                              setCancelTargetOrder(order);
                             }}
                             className="border border-red-500 text-red-500 hover:bg-red-50 px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider transition"
                           >Cancel Order</button>
@@ -873,6 +894,164 @@ export const Profile = () => {
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {/* Animated Cancel Order Modal */}
+      {cancelTargetOrder && (
+        <div
+          className="fixed inset-0 z-[3200] flex items-center justify-center p-4 bg-black/60 backdrop-blur-[2px] cancel-backdrop-in font-Poppins"
+          onClick={closeCancelModal}
+        >
+          <div
+            className="relative w-full max-w-sm bg-white dark:bg-zinc-900 border border-[#B08D57]/30 rounded-2xl shadow-2xl p-6 sm:p-7 text-center space-y-5 cancel-modal-in overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={closeCancelModal}
+              disabled={cancellingOrder}
+              className="absolute top-3.5 right-3.5 text-gray-400 hover:text-gray-700 dark:hover:text-white transition p-1"
+              aria-label="Close"
+            >
+              <X size={18} />
+            </button>
+
+            {!cancelDone ? (
+              <>
+                {/* Pulsing warning crest */}
+                <div className="relative mx-auto w-20 h-20 flex items-center justify-center">
+                  <span className="absolute inset-0 rounded-full bg-red-500/15 cancel-pulse" />
+                  <span className="relative w-14 h-14 rounded-full bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 flex items-center justify-center text-red-500">
+                    <AlertTriangle size={26} />
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <h3 className="font-['Cinzel'] text-xl uppercase tracking-wider text-[#0B1A30] dark:text-white">
+                    Cancel Order?
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                    Are you sure you want to cancel this order? Reserved stock will be released immediately.
+                  </p>
+                </div>
+
+                <div className="bg-[#FAF7F0] dark:bg-zinc-800/70 border border-[#B08D57]/25 rounded-xl p-3 text-xs space-y-1.5">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-gray-500">Order ID</span>
+                    <span className="font-mono font-bold text-[#0B1A30] dark:text-white truncate max-w-[175px]">
+                      {cancelTargetOrder._id}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Total</span>
+                    <span className="font-bold text-[#0B1A30] dark:text-[#B08D57]">
+                      ₹{Number(cancelTargetOrder.totalPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={cancellingOrder}
+                    onClick={closeCancelModal}
+                    className="flex-1 border border-gray-300 dark:border-zinc-700 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-zinc-800 py-3 rounded-full text-xs font-bold uppercase tracking-wider transition"
+                  >
+                    Keep Order
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cancellingOrder}
+                    onClick={handleConfirmCancelOrder}
+                    className="flex-1 bg-red-600 hover:bg-red-700 disabled:opacity-70 text-white py-3 rounded-full text-xs font-bold uppercase tracking-wider transition flex items-center justify-center gap-2 shadow-md"
+                  >
+                    {cancellingOrder ? (
+                      <>
+                        <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        Cancelling...
+                      </>
+                    ) : (
+                      'Yes, Cancel'
+                    )}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Animated Cancelled Crest */}
+                <div className="relative mx-auto w-24 h-24 flex items-center justify-center">
+                  <span className="absolute inset-0 rounded-full bg-red-500/10 cancel-ripple" />
+                  <svg className="relative w-20 h-20" viewBox="0 0 80 80" fill="none">
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r="34"
+                      stroke="#dc2626"
+                      strokeWidth="3"
+                      className="cancel-circle-draw"
+                    />
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r="34"
+                      fill="#fef2f2"
+                      className="cancel-circle-fill"
+                    />
+                    <path
+                      d="M28 28L52 52"
+                      stroke="#dc2626"
+                      strokeWidth="5"
+                      strokeLinecap="round"
+                      className="cancel-x-draw-1"
+                    />
+                    <path
+                      d="M52 28L28 52"
+                      stroke="#dc2626"
+                      strokeWidth="5"
+                      strokeLinecap="round"
+                      className="cancel-x-draw-2"
+                    />
+                  </svg>
+                </div>
+
+                <div className="space-y-1.5 cancel-fade-up">
+                  <h3 className="font-['Cinzel'] text-xl uppercase tracking-wider text-[#0B1A30] dark:text-white">
+                    Order Cancelled
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                    Order <span className="font-mono font-semibold text-gray-700 dark:text-gray-200">#{String(cancelTargetOrder._id).slice(-6).toUpperCase()}</span> has been cancelled and stock has been restored.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={closeCancelModal}
+                  className="w-full bg-[#0B1A30] hover:bg-[#B08D57] hover:text-[#0B1A30] text-white py-3 rounded-full text-xs font-bold uppercase tracking-wider transition cancel-fade-up"
+                >
+                  Done
+                </button>
+              </>
+            )}
+          </div>
+
+          <style>{`
+            .cancel-backdrop-in { animation: cancelFadeIn 0.2s ease-out both; }
+            .cancel-modal-in { animation: cancelPopIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both; }
+            .cancel-pulse { animation: cancelPulse 1.8s ease-out infinite; }
+            .cancel-ripple { animation: cancelRipple 1.6s ease-out 0.25s infinite; }
+            .cancel-circle-draw { stroke-dasharray: 220; stroke-dashoffset: 220; animation: cancelDraw 0.5s ease-out forwards; }
+            .cancel-circle-fill { opacity: 0; animation: cancelFadeIn 0.3s ease-out 0.25s forwards; }
+            .cancel-x-draw-1 { stroke-dasharray: 36; stroke-dashoffset: 36; animation: cancelDraw 0.28s ease-out 0.38s forwards; }
+            .cancel-x-draw-2 { stroke-dasharray: 36; stroke-dashoffset: 36; animation: cancelDraw 0.28s ease-out 0.52s forwards; }
+            .cancel-fade-up { opacity: 0; transform: translateY(10px); animation: cancelFadeUp 0.4s ease-out 0.4s forwards; }
+            @keyframes cancelFadeIn { from { opacity: 0; } to { opacity: 1; } }
+            @keyframes cancelPopIn { from { opacity: 0; transform: scale(0.92) translateY(12px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+            @keyframes cancelPulse { 0% { transform: scale(0.8); opacity: 0.7; } 100% { transform: scale(1.3); opacity: 0; } }
+            @keyframes cancelRipple { 0% { transform: scale(0.75); opacity: 0.7; } 100% { transform: scale(1.35); opacity: 0; } }
+            @keyframes cancelDraw { to { stroke-dashoffset: 0; } }
+            @keyframes cancelFadeUp { to { opacity: 1; transform: translateY(0); } }
+          `}</style>
         </div>
       )}
 
