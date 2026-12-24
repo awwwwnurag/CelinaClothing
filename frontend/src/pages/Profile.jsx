@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import AuthContext from '../context/AuthContext';
 import CartContext from '../context/CartContext';
+import SettingsContext from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 
 const inputCls = 'w-full text-sm p-3 border-b border-gray-300 dark:border-gray-700 bg-transparent outline-none focus:border-brand-burgundy text-brand-dark dark:text-white placeholder-gray-400 transition';
@@ -16,8 +17,171 @@ const labelCls = 'block text-[10px] uppercase font-bold text-gray-400 mb-0.5';
 export const Profile = () => {
   const { user, updateProfile, logout } = useContext(AuthContext);
   const { wishlistItems } = useContext(CartContext);
+  const { settings } = useContext(SettingsContext);
   const toast = useToast();
   const navigate = useNavigate();
+
+  // ─── Branded GST Invoice generator (Print / Save as PDF + fallback download) ───
+  const escapeHtml = (val = '') =>
+    String(val)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const handleDownloadInvoice = (order) => {
+    if (!order) return;
+    const invoiceNo = `INV-${String(order._id || '').slice(-8).toUpperCase()}`;
+    const placedDate = new Date(order.createdAt || Date.now()).toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric'
+    });
+    const addr = order.shippingAddress || {};
+    const storeName = settings?.companyName || settings?.websiteTitle || 'Celina Clothing';
+    const storeEmail = settings?.contactEmail || 'support@celinaclothing.com';
+    const storePhone = settings?.contactPhone || '';
+    const storeAddress = settings?.businessAddress || 'India';
+    const paymentLabel =
+      order.paymentMethod === 'Online' ? 'Online Payment (Razorpay)' : 'Cash on Delivery (COD)';
+
+    const rowsHtml = (order.orderItems || [])
+      .map(
+        (item, idx) => `
+        <tr>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#6b7280;">${idx + 1}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#111827;">
+            <strong>${escapeHtml(item.name)}</strong><br/>
+            <span style="font-size:11px;color:#6b7280;">Size: ${escapeHtml(item.size || '-')}${item.color ? ` | Color: ${escapeHtml(item.color)}` : ''}</span>
+          </td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:12px;text-align:center;">${Number(item.quantity)}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:12px;text-align:right;">₹${Number(item.price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:12px;text-align:right;font-weight:700;">₹${(Number(item.price || 0) * Number(item.quantity || 1)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+        </tr>`
+      )
+      .join('');
+
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${escapeHtml(invoiceNo)} - ${escapeHtml(storeName)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; margin: 0; padding: 24px; background: #f3f4f6; color: #111827; }
+    .sheet { max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.06); }
+    .header { background: #0B1A30; color: #fff; padding: 28px 32px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+    .brand { font-size: 24px; letter-spacing: 5px; font-weight: 700; margin: 0; }
+    .tag { font-size: 10px; letter-spacing: 3px; color: #B08D57; text-transform: uppercase; margin-top: 4px; }
+    .body { padding: 28px 32px; }
+    .grid { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; margin-bottom: 24px; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 24px; }
+    th { background: #FAF7F0; color: #0B1A30; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; padding: 10px 8px; border-bottom: 2px solid #B08D57; }
+    .totals { max-width: 280px; margin-left: auto; font-size: 13px; }
+    .totals .row { display: flex; justify-content: space-between; padding: 5px 0; }
+    .totals .grand { border-top: 2px solid #0B1A30; margin-top: 8px; padding-top: 10px; font-size: 16px; font-weight: 800; color: #0B1A30; }
+    .actions { max-width: 760px; margin: 0 auto 14px; display: flex; justify-content: flex-end; gap: 10px; }
+    .btn { background: #0B1A30; color: #fff; border: none; padding: 10px 18px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
+    .btn-outline { background: #fff; color: #0B1A30; border: 1px solid #d1d5db; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .sheet { border: none; border-radius: 0; box-shadow: none; }
+      .actions { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="actions">
+    <button class="btn" onclick="window.print()">Print / Save as PDF</button>
+    <button class="btn btn-outline" onclick="window.close()">Close</button>
+  </div>
+  <div class="sheet">
+    <div class="header">
+      <div>
+        <div class="brand">${escapeHtml(storeName.toUpperCase())}</div>
+        <div class="tag">Tax Invoice / Order Receipt</div>
+      </div>
+      <div style="text-align:right;font-size:12px;line-height:1.6;">
+        <div><strong>Invoice:</strong> ${escapeHtml(invoiceNo)}</div>
+        <div><strong>Date:</strong> ${escapeHtml(placedDate)}</div>
+        <div><strong>Status:</strong> ${escapeHtml(order.status || 'Processing')}</div>
+      </div>
+    </div>
+    <div class="body">
+      <div class="grid">
+        <div style="font-size:12px;line-height:1.6;max-width:300px;">
+          <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;color:#B08D57;margin-bottom:4px;">From</div>
+          <strong>${escapeHtml(storeName)}</strong><br/>
+          ${escapeHtml(storeAddress)}<br/>
+          ${escapeHtml(storeEmail)}${storePhone ? `<br/>${escapeHtml(storePhone)}` : ''}
+        </div>
+        <div style="font-size:12px;line-height:1.6;max-width:300px;">
+          <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;color:#B08D57;margin-bottom:4px;">Bill / Ship To</div>
+          <strong>${escapeHtml(user?.name || 'Customer')}</strong><br/>
+          ${escapeHtml(user?.email || '')}<br/>
+          ${escapeHtml(addr.address || '')}${addr.city ? `, ${escapeHtml(addr.city)}` : ''}${addr.postalCode ? ` - ${escapeHtml(addr.postalCode)}` : ''}<br/>
+          ${escapeHtml(addr.country || 'India')}
+        </div>
+      </div>
+
+      <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:10px 14px;font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
+        <span><strong>Order ID:</strong> ${escapeHtml(order._id)}</span>
+        <span><strong>Payment:</strong> ${escapeHtml(paymentLabel)} (${order.isPaid ? 'PAID' : 'DUE ON DELIVERY'})</span>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="text-align:left;width:36px;">#</th>
+            <th style="text-align:left;">Item</th>
+            <th style="text-align:center;width:60px;">Qty</th>
+            <th style="text-align:right;width:110px;">Rate</th>
+            <th style="text-align:right;width:110px;">Amount</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+
+      <div class="totals">
+        <div class="row"><span>Items Subtotal</span><span>₹${Number(order.itemsPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
+        ${order.couponCode ? `<div class="row" style="color:#059669;"><span>Coupon Applied</span><span>${escapeHtml(order.couponCode)}</span></div>` : ''}
+        <div class="row"><span>Shipping</span><span>${Number(order.shippingPrice || 0) === 0 ? 'FREE' : `₹${Number(order.shippingPrice).toFixed(2)}`}</span></div>
+        <div class="row"><span>GST (12%)</span><span>₹${Number(order.taxPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
+        <div class="row grand"><span>Total</span><span>₹${Number(order.totalPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
+      </div>
+
+      <div style="margin-top:36px;padding-top:14px;border-top:1px solid #e5e7eb;text-align:center;font-size:11px;color:#6b7280;">
+        Thank you for shopping with ${escapeHtml(storeName)}! For support, contact ${escapeHtml(storeEmail)}.
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+
+    // Download directly as an .html file (reliable on mobile & bypasses popup blockers)
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${invoiceNo}.html`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    // Also open printable preview tab on desktop when allowed
+    const win = window.open('', '_blank');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+    }
+
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast.success(`Invoice ${invoiceNo} downloaded!`);
+  };
   const [searchParams, setSearchParams] = useSearchParams();
 
   const tabParam = searchParams.get('tab') || 'orders';
@@ -393,8 +557,15 @@ export const Profile = () => {
                           </div>
                         ))}
                       </div>
-                      {order.status === 'Processing' && (
-                        <div className="flex justify-end pt-2">
+                      <div className="flex flex-wrap justify-end gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadInvoice(order)}
+                          className="border border-[#0B1A30] text-[#0B1A30] dark:border-[#B08D57] dark:text-[#B08D57] hover:bg-[#0B1A30] hover:text-white px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider transition inline-flex items-center gap-1.5"
+                        >
+                          <Download size={12} /> Invoice
+                        </button>
+                        {order.status === 'Processing' && (
                           <button
                             type="button"
                             onClick={() => {
@@ -403,8 +574,8 @@ export const Profile = () => {
                             }}
                             className="border border-red-500 text-red-500 hover:bg-red-50 px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-wider transition"
                           >Cancel Order</button>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -513,7 +684,11 @@ export const Profile = () => {
                       <p className="text-xs font-black text-black uppercase">Invoice #{order._id.slice(-8)}</p>
                       <p className="text-[10px] text-gray-400">Placed {new Date(order.createdAt).toLocaleDateString()}</p>
                     </div>
-                    <button className="px-4 py-2 rounded-full bg-black text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadInvoice(order)}
+                      className="px-4 py-2 rounded-full bg-[#0B1A30] hover:bg-[#B08D57] hover:text-[#0B1A30] text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-2 transition"
+                    >
                       <Download size={12} /> Download
                     </button>
                   </div>
