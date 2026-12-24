@@ -9,7 +9,9 @@ const User = createFirestoreModel('User', 'users', {
     addresses: [],
     cards: [],
     storeCredit: 0,
-    storeCreditHistory: []
+    storeCreditHistory: [],
+    rewardPoints: 0,
+    rewardHistory: []
   },
   uniqueFields: ['email'],
   subdocumentIdFields: ['addresses', 'cards'],

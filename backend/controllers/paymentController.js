@@ -5,7 +5,7 @@ import calculateOrderPricing from '../utils/calculateOrderPricing.js';
 // @route   POST /api/payment/razorpay/order
 // @access  Private
 const createRazorpayOrder = async (req, res, next) => {
-  const { orderItems, couponCode } = req.body;
+  const { orderItems, couponCode, rewardPointsToRedeem = 0 } = req.body;
 
   if (!Array.isArray(orderItems) || orderItems.length === 0) {
     res.status(400);
@@ -21,7 +21,12 @@ const createRazorpayOrder = async (req, res, next) => {
   }
 
   try {
-    const pricing = await calculateOrderPricing({ orderItems, couponCode });
+    const pricing = await calculateOrderPricing({
+      orderItems,
+      couponCode,
+      rewardPointsToRedeem,
+      userId: req.user?._id
+    });
 
     if (pricing.amountPaise < 100) {
       res.status(400);

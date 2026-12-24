@@ -255,6 +255,45 @@ export const Profile = () => {
   const [returnSubmitting, setReturnSubmitting] = useState(false);
   const [returnError, setReturnError] = useState('');
 
+  // ─── Live in-app notifications state ─────────────────────────────
+  const [notifications, setNotifications] = useState([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+
+  const fetchMyNotifications = async () => {
+    setNotificationsLoading(true);
+    try {
+      const { data } = await axios.get('/api/notifications/my');
+      setNotifications(Array.isArray(data?.notifications) ? data.notifications : []);
+      setUnreadNotifications(Number(data?.unreadCount) || 0);
+    } catch (_) {
+      setNotifications([]);
+      setUnreadNotifications(0);
+    } finally {
+      setNotificationsLoading(false);
+    }
+  };
+
+  const handleMarkNotificationRead = async (notif) => {
+    if (!notif || notif.isRead) return;
+    try {
+      await axios.put(`/api/notifications/${notif._id}/read`);
+      setNotifications((prev) => prev.map((n) => (n._id === notif._id ? { ...n, isRead: true } : n)));
+      setUnreadNotifications((prev) => Math.max(0, prev - 1));
+    } catch (_) {}
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await axios.put('/api/notifications/read-all');
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadNotifications(0);
+      toast.success('All notifications marked as read.');
+    } catch (_) {
+      toast.error('Failed to mark notifications as read.');
+    }
+  };
+
   // ─── Animated cancel-order modal state ───────────────────────────
   const [cancelTargetOrder, setCancelTargetOrder] = useState(null);
   const [cancellingOrder, setCancellingOrder] = useState(false);
@@ -321,7 +360,7 @@ export const Profile = () => {
   };
 
   useEffect(() => {
-    if (user) { fetchUserProfile(); fetchMyOrders(); fetchMyReturns(); }
+    if (user) { fetchUserProfile(); fetchMyOrders(); fetchMyReturns(); fetchMyNotifications(); }
   }, [user]);
 
   // ─── Settings submit ─────────────────────────────────────────────
@@ -470,15 +509,17 @@ export const Profile = () => {
     return <span className={`inline-flex items-center gap-1 ${bg} text-[10px] font-bold px-2 py-0.5 rounded`}><Icon size={10}/>{status}</span>;
   };
 
-  // ─── Sidebar nav item ────────────────────────────────────────────
+  // ─── Sidebar nav item (even 2-col grid on mobile, 1-col stack on desktop) ───
   const NavBtn = ({ tab, icon: Icon, label, badge }) => (
     <button
+      type="button"
       onClick={() => handleTabChange(tab)}
-      className={`flex-grow md:w-full text-left px-4 py-3 rounded text-xs font-bold uppercase tracking-wider flex items-center gap-2.5 transition ${
-        activeTab === tab ? 'bg-brand-burgundy text-white' : 'bg-brand-light dark:bg-zinc-800 text-brand-dark dark:text-gray-300 hover:bg-gray-200'
+      className={`w-full text-left px-3.5 py-3 rounded-lg text-[11px] sm:text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition min-w-0 ${
+        activeTab === tab ? 'bg-brand-burgundy text-white shadow-sm' : 'bg-brand-light dark:bg-zinc-800 text-brand-dark dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-zinc-700'
       }`}
     >
-      <Icon size={15}/> {label} {badge !== undefined && `(${badge})`}
+      <Icon size={15} className="shrink-0" />
+      <span className="truncate">{label}{badge !== undefined && badge !== null ? ` (${badge})` : ''}</span>
     </button>
   );
 
@@ -497,25 +538,26 @@ export const Profile = () => {
             <p className="text-xs text-gray-500 font-semibold">{user?.email}</p>
             <span className="inline-block text-[9px] uppercase font-bold tracking-widest bg-gray-200 dark:bg-zinc-700 px-3 py-0.5 rounded-full text-brand-dark dark:text-gray-300">{user?.role}</span>
           </div>
-          <div className="flex flex-wrap md:flex-col gap-2">
+          <div className="grid grid-cols-2 md:grid-cols-1 gap-2">
             <NavBtn tab="orders"    icon={ClipboardList} label="My Orders"       badge={orders.length}/>
             <NavBtn tab="wishlist"  icon={Heart}         label="Wishlist"        badge={wishlistItems.length}/>
             <NavBtn tab="coupons"   icon={Tag}           label="Coupons"/>
             <NavBtn tab="rewards"   icon={Award}         label="Reward Points"/>
-            <NavBtn tab="notifications" icon={Bell}      label="Notifications"/>
+            <NavBtn tab="notifications" icon={Bell}      label="Notifications"   badge={unreadNotifications > 0 ? unreadNotifications : undefined}/>
             <NavBtn tab="downloads" icon={Download}      label="Downloads"/>
-            <NavBtn tab="addresses" icon={MapPin}         label="Saved Addresses"/>
+            <NavBtn tab="addresses" icon={MapPin}        label="Saved Addresses"/>
             <NavBtn tab="cards"     icon={CreditCard}    label="Saved Cards"/>
-            <NavBtn tab="settings"  icon={User}           label="Edit Profile"/>
+            <NavBtn tab="settings"  icon={User}          label="Edit Profile"/>
             <button
               type="button"
               onClick={async () => {
                 await logout();
                 navigate('/login');
               }}
-              className="flex-grow md:w-full text-left px-4 py-3 rounded text-xs font-bold uppercase tracking-wider flex items-center gap-2.5 border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20 hover:bg-red-100 dark:hover:bg-red-950/40 transition md:mt-2"
+              className="w-full text-left px-3.5 py-3 rounded-lg text-[11px] sm:text-xs font-bold uppercase tracking-wider flex items-center gap-2 border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20 hover:bg-red-100 dark:hover:bg-red-950/40 transition md:mt-2 min-w-0"
             >
-              <LogOut size={15} /> Log Out
+              <LogOut size={15} className="shrink-0" />
+              <span className="truncate">Log Out</span>
             </button>
           </div>
         </aside>
@@ -643,32 +685,105 @@ export const Profile = () => {
             <div className="bg-white dark:bg-zinc-900 border border-brand-border dark:border-zinc-800 p-6 rounded-lg shadow-sm space-y-6">
               <h3 className="font-display font-semibold text-lg uppercase tracking-wider text-brand-burgundy dark:text-white border-b border-brand-border dark:border-zinc-800 pb-3">Reward Points</h3>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="rounded-lg bg-brand-burgundy text-white p-5">
-                  <p className="text-[10px] uppercase tracking-widest font-black opacity-80">Available Balance</p>
-                  <h4 className="text-3xl font-black mt-1">{orders.length * 125 + wishlistItems.length * 25}</h4>
-                  <p className="text-xs opacity-80 mt-1">points ready to redeem</p>
+                <div className="rounded-xl bg-[#0B1A30] text-white p-5">
+                  <p className="text-[10px] uppercase tracking-widest font-bold text-[#B08D57]">Available Balance</p>
+                  <h4 className="text-3xl font-black mt-1">{Number(profileData?.rewardPoints || 0).toLocaleString('en-IN')}</h4>
+                  <p className="text-xs text-white/80 mt-1">
+                    Worth <strong className="text-[#B08D57]">₹{(Number(profileData?.rewardPoints || 0) / 10).toFixed(2)}</strong> at checkout
+                  </p>
                 </div>
-                {['Earn 5 points per Rs. 100 spent', 'Redeem points on checkout', 'Bonus points on referrals'].map(rule => (
-                  <div key={rule} className="rounded-lg border border-brand-border p-5 text-xs font-bold text-gray-600 flex items-center gap-3">
-                    <Award size={18} className="text-brand-burgundy" /> {rule}
+                <div className="rounded-xl border border-[#B08D57]/30 bg-[#FAF7F0] dark:bg-zinc-800 p-5 text-xs font-bold text-[#0B1A30] dark:text-gray-200 flex items-center gap-3">
+                  <Award size={20} className="text-[#B08D57] shrink-0" />
+                  <span>10 points = ₹1 off directly at checkout</span>
+                </div>
+                <div className="rounded-xl border border-brand-border p-5 text-xs font-bold text-gray-600 dark:text-gray-300 flex items-center gap-3">
+                  <Award size={20} className="text-[#0B1A30] dark:text-[#B08D57] shrink-0" />
+                  <span>Earn 5 points for every ₹100 spent</span>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">Points Activity</h4>
+                {(!profileData?.rewardHistory || profileData.rewardHistory.length === 0) ? (
+                  <p className="text-xs text-gray-400 bg-gray-50 dark:bg-zinc-800 rounded-lg border border-dashed border-gray-200 dark:border-zinc-700 p-6 text-center">
+                    Place an order to start earning reward points (5 pts per ₹100).
+                  </p>
+                ) : (
+                  <div className="divide-y divide-gray-100 dark:divide-zinc-800 border border-gray-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+                    {profileData.rewardHistory.map((entry, idx) => (
+                      <div key={idx} className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+                        <div>
+                          <p className="font-semibold text-gray-800 dark:text-white">{entry.reason || entry.type}</p>
+                          <p className="text-[10px] text-gray-400 mt-0.5">
+                            {entry.date ? new Date(entry.date).toLocaleString('en-IN') : ''}
+                          </p>
+                        </div>
+                        <span className={`font-black shrink-0 ${entry.type === 'Redeemed' ? 'text-red-500' : 'text-emerald-600'}`}>
+                          {entry.type === 'Redeemed' ? '-' : '+'}{entry.points} pts
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
             </div>
           )}
 
           {activeTab === 'notifications' && (
             <div className="bg-white dark:bg-zinc-900 border border-brand-border dark:border-zinc-800 p-6 rounded-lg shadow-sm space-y-4">
-              <h3 className="font-display font-semibold text-lg uppercase tracking-wider text-brand-burgundy dark:text-white border-b border-brand-border dark:border-zinc-800 pb-3">Notifications</h3>
-              {[
-                'Your latest order updates will appear here.',
-                'Wishlist price drops and back-in-stock alerts are enabled.',
-                'Newsletter and festival deal alerts are active.'
-              ].map((note, idx) => (
-                <div key={note} className="rounded-lg border border-brand-border p-4 flex items-center gap-3 text-xs font-semibold text-gray-600">
-                  <Bell size={15} className={idx === 0 ? 'text-green-600' : 'text-brand-burgundy'} /> {note}
+              <div className="flex items-center justify-between border-b border-brand-border dark:border-zinc-800 pb-3 gap-3">
+                <h3 className="font-display font-semibold text-lg uppercase tracking-wider text-brand-burgundy dark:text-white">
+                  Notifications {unreadNotifications > 0 && <span className="text-xs font-bold text-[#B08D57]">({unreadNotifications} new)</span>}
+                </h3>
+                {unreadNotifications > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleMarkAllRead}
+                    className="text-[11px] font-bold uppercase tracking-wider text-[#0B1A30] dark:text-[#B08D57] hover:underline"
+                  >
+                    Mark all read
+                  </button>
+                )}
+              </div>
+
+              {notificationsLoading ? (
+                <div className="text-center py-10 text-xs font-bold text-gray-400 animate-pulse">Loading notifications...</div>
+              ) : notifications.length === 0 ? (
+                <div className="text-center py-12 bg-gray-50 dark:bg-zinc-800 rounded-xl border border-dashed border-gray-200 dark:border-zinc-700 space-y-2">
+                  <Bell size={28} className="mx-auto text-gray-300" />
+                  <p className="text-xs font-semibold text-gray-500">No notifications yet.</p>
+                  <p className="text-[11px] text-gray-400">Your order updates, cancellations, and offers will appear right here.</p>
                 </div>
-              ))}
+              ) : (
+                <div className="space-y-2.5">
+                  {notifications.map((n) => (
+                    <button
+                      key={n._id}
+                      type="button"
+                      onClick={() => handleMarkNotificationRead(n)}
+                      className={`w-full text-left rounded-xl border p-4 flex items-start gap-3 transition ${
+                        n.isRead
+                          ? 'bg-white dark:bg-zinc-900 border-gray-200 dark:border-zinc-800 opacity-80'
+                          : 'bg-[#FAF7F0] dark:bg-zinc-800/80 border-[#B08D57]/40 hover:border-[#B08D57]'
+                      }`}
+                    >
+                      <div className="mt-0.5 shrink-0">
+                        <Bell size={16} className={n.isRead ? 'text-gray-400' : 'text-[#B08D57]'} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-bold text-[#0B1A30] dark:text-white truncate">{n.title}</p>
+                          {!n.isRead && <span className="w-2 h-2 rounded-full bg-[#B08D57] shrink-0" />}
+                        </div>
+                        <p className="text-xs text-gray-600 dark:text-gray-300 mt-1 leading-relaxed">{n.message}</p>
+                        <p className="text-[10px] text-gray-400 mt-1.5">
+                          {n.createdAt ? new Date(n.createdAt).toLocaleString('en-IN') : ''}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

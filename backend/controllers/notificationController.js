@@ -1,4 +1,5 @@
 import User from '../models/User.js';
+import Notification from '../models/Notification.js';
 import sendEmail from '../utils/sendEmail.js';
 
 const escapeHtml = (str = '') =>
@@ -9,7 +10,78 @@ const escapeHtml = (str = '') =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-// @desc    Send promotional or system notification (email via Nodemailer)
+// Reusable helper for controllers (non-blocking order/status notifications)
+export const createUserNotification = async ({ userId, type = 'order', title, message, orderId = '', link = '/orders' }) => {
+  if (!userId || !title || !message) return null;
+  try {
+    return await Notification.create({
+      user: String(userId),
+      type,
+      title,
+      message,
+      orderId: orderId ? String(orderId) : '',
+      link,
+      isRead: false
+    });
+  } catch (err) {
+    console.error('Failed to create notification:', err.message);
+    return null;
+  }
+};
+
+// @desc    Get logged-in user's in-app notifications
+// @route   GET /api/notifications/my
+// @access  Private
+export const getMyNotifications = async (req, res, next) => {
+  try {
+    const notifications = await Notification.find({ user: req.user._id.toString() })
+      .sort({ createdAt: -1 })
+      .limit(50);
+    const unreadCount = notifications.filter((n) => !n.isRead).length;
+    res.json({ notifications, unreadCount });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Mark a single notification as read
+// @route   PUT /api/notifications/:id/read
+// @access  Private
+export const markNotificationRead = async (req, res, next) => {
+  try {
+    const notif = await Notification.findById(req.params.id);
+    if (!notif) {
+      res.status(404);
+      return next(new Error('Notification not found'));
+    }
+    if (String(notif.user) !== String(req.user._id) && req.user.role !== 'Admin') {
+      res.status(403);
+      return next(new Error('Not authorized'));
+    }
+    notif.isRead = true;
+    await notif.save();
+    res.json(notif);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Mark all notifications as read for current user
+// @route   PUT /api/notifications/read-all
+// @access  Private
+export const markAllNotificationsRead = async (req, res, next) => {
+  try {
+    await Notification.updateMany(
+      { user: req.user._id.toString(), isRead: false },
+      { $set: { isRead: true } }
+    );
+    res.json({ success: true, message: 'All notifications marked as read.' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Send promotional or system notification (in-app + email via Nodemailer)
 // @route   POST /api/notifications
 // @access  Private/Admin
 export const sendNotification = async (req, res, next) => {
@@ -21,43 +93,51 @@ export const sendNotification = async (req, res, next) => {
   }
 
   try {
+    let recipients = [];
+
+    if (targetUser && String(targetUser).trim() && String(targetUser).toLowerCase() !== 'all') {
+      const target = String(targetUser).trim();
+      if (target.includes('@')) {
+        const foundByEmail = await User.findOne({ email: target }).select('email name');
+        recipients = foundByEmail ? [foundByEmail] : [{ _id: null, email: target, name: 'Valued Customer' }];
+      } else {
+        const foundUser = await User.findById(target).select('email name');
+        if (!foundUser) {
+          res.status(404);
+          return next(new Error('Target user not found'));
+        }
+        recipients = [foundUser];
+      }
+    } else {
+      const customers = await User.find({ role: 'Customer', isActive: true }).select('email name');
+      recipients = customers;
+    }
+
+    // Create real in-app notifications for all matched registered users
+    const inAppUsers = recipients.filter((r) => r._id);
+    if (inAppUsers.length > 0) {
+      await Notification.insertMany(
+        inAppUsers.map((u) => ({
+          user: String(u._id),
+          type: String(type).toLowerCase(),
+          title,
+          message,
+          link: '/profile?tab=notifications',
+          isRead: false
+        }))
+      );
+    }
+
     const normalizedType = String(type).trim().toLowerCase();
     const isEmailType = normalizedType === 'email' || normalizedType === 'promo' || normalizedType === 'newsletter';
 
     if (isEmailType && process.env.EMAIL_USER && process.env.EMAIL_PASS) {
-      let recipients = [];
-
-      if (targetUser && String(targetUser).trim() && String(targetUser).toLowerCase() !== 'all') {
-        const target = String(targetUser).trim();
-        if (target.includes('@')) {
-          recipients = [{ email: target, name: 'Valued Customer' }];
-        } else {
-          const foundUser = await User.findById(target).select('email name');
-          if (!foundUser || !foundUser.email) {
-            res.status(404);
-            return next(new Error('Target user not found'));
-          }
-          recipients = [foundUser];
-        }
-      } else {
-        const customers = await User.find({ role: 'Customer', isActive: true }).select('email name');
-        recipients = customers.filter((c) => c.email);
-      }
-
-      if (recipients.length === 0) {
-        return res.json({
-          success: true,
-          sentCount: 0,
-          failedCount: 0,
-          message: 'No matching recipients found.'
-        });
-      }
-
+      const emailRecipients = recipients.filter((c) => c.email);
       const safeTitle = escapeHtml(title);
       const safeMessage = escapeHtml(message).replace(/\n/g, '<br/>');
 
       const results = await Promise.allSettled(
-        recipients.map((recipient) =>
+        emailRecipients.map((recipient) =>
           sendEmail({
             to: recipient.email,
             subject: title,
@@ -85,21 +165,19 @@ export const sendNotification = async (req, res, next) => {
 
       return res.json({
         success: sentCount > 0 || failedCount === 0,
-        deliveryMode: 'email',
+        deliveryMode: 'in-app+email',
+        inAppCount: inAppUsers.length,
         sentCount,
         failedCount,
-        message: `Email notification "${title}" sent to ${sentCount} recipient(s)${failedCount ? ` (${failedCount} failed)` : ''}.`
+        message: `Notification "${title}" delivered in-app to ${inAppUsers.length} user(s) and emailed to ${sentCount} recipient(s)${failedCount ? ` (${failedCount} failed)` : ''}.`
       });
     }
 
-    // Fallback when SMTP credentials aren't configured or for non-email channels
-    console.log(`Notification queued (simulated): Type: ${type}, Title: ${title}, Target: ${targetUser || 'All Users'}`);
     return res.json({
       success: true,
-      deliveryMode: 'simulated',
-      message: isEmailType
-        ? `Notification "${title}" logged (configure EMAIL_USER and EMAIL_PASS in backend/.env for live email delivery).`
-        : `Notification "${title}" of type ${type} queued for ${targetUser || 'all registered customers'} (configure a push/SMS provider for live delivery).`
+      deliveryMode: 'in-app',
+      inAppCount: inAppUsers.length,
+      message: `In-app notification "${title}" sent to ${inAppUsers.length} user(s).`
     });
   } catch (error) {
     next(error);

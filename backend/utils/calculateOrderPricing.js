@@ -1,14 +1,16 @@
 import Product from '../models/Product.js';
 import Coupon from '../models/Coupon.js';
 import Settings from '../models/Settings.js';
+import User from '../models/User.js';
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const POINTS_PER_RUPEE = 10; // 10 reward points = ₹1 discount
 
 /**
  * Recalculates order items, stock availability, coupon discount, shipping,
- * tax, and grand total strictly from Firestore records (never trusts client prices).
+ * tax, reward points redemption, and grand total strictly from Firestore.
  */
-const calculateOrderPricing = async ({ orderItems, couponCode = '' }) => {
+const calculateOrderPricing = async ({ orderItems, couponCode = '', rewardPointsToRedeem = 0, userId = null }) => {
   if (!Array.isArray(orderItems) || orderItems.length === 0) {
     const err = new Error('No order items');
     err.statusCode = 400;
@@ -118,8 +120,35 @@ const calculateOrderPricing = async ({ orderItems, couponCode = '' }) => {
   const shippingPrice = isFreeShipping ? 0 : round2(standardShipping);
 
   const taxPrice = round2(subtotal * 0.12);
-  const totalPrice = round2(subtotal + shippingPrice + taxPrice);
+  const preRewardTotal = round2(subtotal + shippingPrice + taxPrice);
+
+  // Validate & apply reward points redemption (10 points = ₹1)
+  let rewardPointsUsed = 0;
+  let rewardDiscount = 0;
+  const requestedPoints = Math.max(0, Math.floor(Number(rewardPointsToRedeem) || 0));
+
+  if (requestedPoints > 0) {
+    if (!userId) {
+      const err = new Error('Please log in to redeem reward points');
+      err.statusCode = 401;
+      throw err;
+    }
+    const buyer = await User.findById(userId);
+    const availablePoints = Math.max(0, Math.floor(Number(buyer?.rewardPoints) || 0));
+    if (requestedPoints > availablePoints) {
+      const err = new Error(`You only have ${availablePoints} reward points available.`);
+      err.statusCode = 400;
+      throw err;
+    }
+    const maxRedeemablePoints = Math.floor(preRewardTotal * POINTS_PER_RUPEE);
+    rewardPointsUsed = Math.min(requestedPoints, maxRedeemablePoints);
+    rewardDiscount = round2(rewardPointsUsed / POINTS_PER_RUPEE);
+  }
+
+  const totalPrice = round2(Math.max(0, preRewardTotal - rewardDiscount));
   const amountPaise = Math.round(totalPrice * 100);
+  // Earn 5 reward points per ₹100 spent
+  const rewardPointsEarned = Math.floor((totalPrice / 100) * 5);
 
   return {
     normalizedItems,
@@ -129,6 +158,9 @@ const calculateOrderPricing = async ({ orderItems, couponCode = '' }) => {
     itemsPrice,
     shippingPrice,
     taxPrice,
+    rewardPointsUsed,
+    rewardDiscount,
+    rewardPointsEarned,
     totalPrice,
     amountPaise
   };

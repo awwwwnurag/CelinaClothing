@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import calculateOrderPricing from '../utils/calculateOrderPricing.js';
 import sendEmail from '../utils/sendEmail.js';
+import { createUserNotification } from './notificationController.js';
 
 const escapeHtml = (str = '') =>
   String(str)
@@ -128,12 +129,18 @@ const addOrderItems = async (req, res, next) => {
     orderItems,
     shippingAddress,
     paymentMethod,
-    couponCode
+    couponCode,
+    rewardPointsToRedeem = 0
   } = req.body;
 
   try {
-    // Recalculate authoritative pricing & verify stock from Firestore
-    const pricing = await calculateOrderPricing({ orderItems, couponCode });
+    // Recalculate authoritative pricing, coupon, reward points & stock from Firestore
+    const pricing = await calculateOrderPricing({
+      orderItems,
+      couponCode,
+      rewardPointsToRedeem,
+      userId: req.user._id
+    });
 
     const order = new Order({
       user: req.user._id,
@@ -144,7 +151,10 @@ const addOrderItems = async (req, res, next) => {
       taxPrice: pricing.taxPrice,
       shippingPrice: pricing.shippingPrice,
       totalPrice: pricing.totalPrice,
-      couponCode: pricing.appliedCoupon ? pricing.appliedCoupon.code : ''
+      couponCode: pricing.appliedCoupon ? pricing.appliedCoupon.code : '',
+      rewardPointsUsed: pricing.rewardPointsUsed,
+      rewardDiscount: pricing.rewardDiscount,
+      rewardPointsEarned: pricing.rewardPointsEarned
     });
 
     if (paymentMethod === 'Online') {
@@ -214,6 +224,51 @@ const addOrderItems = async (req, res, next) => {
       await pricing.appliedCoupon.save();
     }
 
+    // Deduct redeemed reward points and award earned points (5 pts per ₹100 spent)
+    const buyer = await User.findById(req.user._id);
+    if (buyer && (pricing.rewardPointsUsed > 0 || pricing.rewardPointsEarned > 0)) {
+      buyer.rewardHistory = Array.isArray(buyer.rewardHistory) ? buyer.rewardHistory : [];
+      let pts = Math.max(0, Math.floor(Number(buyer.rewardPoints) || 0));
+
+      if (pricing.rewardPointsUsed > 0) {
+        pts = Math.max(0, pts - pricing.rewardPointsUsed);
+        buyer.rewardHistory.unshift({
+          points: pricing.rewardPointsUsed,
+          type: 'Redeemed',
+          reason: `Redeemed ₹${pricing.rewardDiscount.toFixed(2)} on order #${String(createdOrder._id).slice(-6).toUpperCase()}`,
+          orderId: createdOrder._id,
+          date: new Date().toISOString()
+        });
+      }
+
+      if (pricing.rewardPointsEarned > 0) {
+        pts += pricing.rewardPointsEarned;
+        buyer.rewardHistory.unshift({
+          points: pricing.rewardPointsEarned,
+          type: 'Earned',
+          reason: `Earned on order #${String(createdOrder._id).slice(-6).toUpperCase()}`,
+          orderId: createdOrder._id,
+          date: new Date().toISOString()
+        });
+      }
+
+      buyer.rewardPoints = pts;
+      if (buyer.rewardHistory.length > 50) {
+        buyer.rewardHistory = buyer.rewardHistory.slice(0, 50);
+      }
+      await buyer.save();
+    }
+
+    // Create real in-app notification for the buyer
+    await createUserNotification({
+      userId: req.user._id,
+      type: 'order',
+      title: `Order Confirmed (#${String(createdOrder._id).slice(-6).toUpperCase()})`,
+      message: `Your order of ₹${Number(createdOrder.totalPrice).toLocaleString('en-IN', { minimumFractionDigits: 2 })} has been placed.${pricing.rewardPointsEarned > 0 ? ` You earned ${pricing.rewardPointsEarned} reward points!` : ''}`,
+      orderId: createdOrder._id,
+      link: '/orders'
+    });
+
     // Send order confirmation email to customer + alert to admin (non-blocking)
     sendOrderEmails({ order: createdOrder, customer: req.user }).catch((err) =>
       console.error('sendOrderEmails error:', err.message)
@@ -273,14 +328,35 @@ const updateOrderStatus = async (req, res, next) => {
     const order = await Order.findById(req.params.id);
 
     if (order) {
-      // Check if transitioning to Cancelled to restore stock
-      if (status === 'Cancelled' && order.status !== 'Cancelled') {
+      const prevStatus = order.status;
+      // Check if transitioning to Cancelled to restore stock & reverse reward points
+      if (status === 'Cancelled' && prevStatus !== 'Cancelled') {
         for (const item of order.orderItems) {
           const product = await Product.findById(item.product);
           if (product) {
             product.stock += item.quantity;
             await product.save();
           }
+        }
+        const customer = await User.findById(order.user);
+        if (customer && ((order.rewardPointsUsed || 0) > 0 || (order.rewardPointsEarned || 0) > 0)) {
+          let pts = Math.max(0, Math.floor(Number(customer.rewardPoints) || 0));
+          customer.rewardHistory = Array.isArray(customer.rewardHistory) ? customer.rewardHistory : [];
+          if ((order.rewardPointsUsed || 0) > 0) {
+            pts += Number(order.rewardPointsUsed);
+            customer.rewardHistory.unshift({
+              points: Number(order.rewardPointsUsed),
+              type: 'Refunded',
+              reason: `Refunded for cancelled order #${String(order._id).slice(-6).toUpperCase()}`,
+              orderId: order._id,
+              date: new Date().toISOString()
+            });
+          }
+          if ((order.rewardPointsEarned || 0) > 0) {
+            pts = Math.max(0, pts - Number(order.rewardPointsEarned));
+          }
+          customer.rewardPoints = pts;
+          await customer.save();
         }
       }
 
@@ -310,6 +386,21 @@ const updateOrderStatus = async (req, res, next) => {
       }
 
       const updatedOrder = await order.save();
+
+      // Notify customer when order status changes
+      if (status && status !== prevStatus) {
+        const shortId = String(updatedOrder._id).slice(-6).toUpperCase();
+        const trackingNote = updatedOrder.trackingNumber ? ` Tracking: ${updatedOrder.trackingNumber}.` : '';
+        await createUserNotification({
+          userId: updatedOrder.user,
+          type: 'order',
+          title: `Order ${status} (#${shortId})`,
+          message: `Your order #${shortId} status is now "${status}".${trackingNote}`,
+          orderId: updatedOrder._id,
+          link: '/orders'
+        });
+      }
+
       res.json(updatedOrder);
     } else {
       res.status(404);
@@ -492,6 +583,38 @@ const cancelOrder = async (req, res, next) => {
 
     order.status = 'Cancelled';
     const updatedOrder = await order.save();
+
+    // Restore redeemed reward points & revert earned points from cancelled order
+    const customer = await User.findById(order.user);
+    if (customer && ((order.rewardPointsUsed || 0) > 0 || (order.rewardPointsEarned || 0) > 0)) {
+      let pts = Math.max(0, Math.floor(Number(customer.rewardPoints) || 0));
+      customer.rewardHistory = Array.isArray(customer.rewardHistory) ? customer.rewardHistory : [];
+      if ((order.rewardPointsUsed || 0) > 0) {
+        pts += Number(order.rewardPointsUsed);
+        customer.rewardHistory.unshift({
+          points: Number(order.rewardPointsUsed),
+          type: 'Refunded',
+          reason: `Refunded for cancelled order #${String(order._id).slice(-6).toUpperCase()}`,
+          orderId: order._id,
+          date: new Date().toISOString()
+        });
+      }
+      if ((order.rewardPointsEarned || 0) > 0) {
+        pts = Math.max(0, pts - Number(order.rewardPointsEarned));
+      }
+      customer.rewardPoints = pts;
+      await customer.save();
+    }
+
+    await createUserNotification({
+      userId: order.user,
+      type: 'order',
+      title: `Order Cancelled (#${String(order._id).slice(-6).toUpperCase()})`,
+      message: `Your order #${String(order._id).slice(-6).toUpperCase()} has been cancelled and reserved stock has been restored.`,
+      orderId: order._id,
+      link: '/orders'
+    });
+
     res.json(updatedOrder);
   } catch (error) {
     next(error);

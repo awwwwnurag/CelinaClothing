@@ -21,7 +21,9 @@ const getUserProfile = async (req, res, next) => {
         addresses: user.addresses || [],
         cards: user.cards || [],
         storeCredit: user.storeCredit || 0,
-        storeCreditHistory: user.storeCreditHistory || []
+        storeCreditHistory: user.storeCreditHistory || [],
+        rewardPoints: user.rewardPoints || 0,
+        rewardHistory: user.rewardHistory || []
       });
     } else {
       res.status(404);
@@ -78,7 +80,9 @@ const updateUserProfile = async (req, res, next) => {
         addresses: updatedUser.addresses || [],
         cards: updatedUser.cards || [],
         storeCredit: updatedUser.storeCredit || 0,
-        storeCreditHistory: updatedUser.storeCreditHistory || []
+        storeCreditHistory: updatedUser.storeCreditHistory || [],
+        rewardPoints: updatedUser.rewardPoints || 0,
+        rewardHistory: updatedUser.rewardHistory || []
       });
     } else {
       res.status(404);

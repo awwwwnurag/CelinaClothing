@@ -4,7 +4,7 @@ import axios from 'axios';
 import CartContext from '../context/CartContext';
 import AuthContext from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { CreditCard, CheckCircle, Copy, Check, ShoppingBag, ArrowRight, Sparkles, Tag, X } from 'lucide-react';
+import { CreditCard, CheckCircle, Copy, Check, ShoppingBag, ArrowRight, Sparkles, Tag, X, Award } from 'lucide-react';
 
 export const Checkout = () => {
   const navigate = useNavigate();
@@ -19,6 +19,53 @@ export const Checkout = () => {
   const [showCouponList, setShowCouponList] = useState(false);
   const [applyingCoupon, setApplyingCoupon] = useState(false);
   const couponBoxRef = useRef(null);
+
+  // Reward points state (10 points = ₹1)
+  const [availablePoints, setAvailablePoints] = useState(0);
+  const [pointsInput, setPointsInput] = useState('');
+  const [appliedPoints, setAppliedPoints] = useState(0);
+
+  useEffect(() => {
+    if (!user) {
+      setAvailablePoints(0);
+      setAppliedPoints(0);
+      return;
+    }
+    const fetchPoints = async () => {
+      try {
+        const { data } = await axios.get('/api/users/profile');
+        setAvailablePoints(Math.max(0, Math.floor(Number(data?.rewardPoints) || 0)));
+      } catch (_) {
+        setAvailablePoints(0);
+      }
+    };
+    fetchPoints();
+  }, [user]);
+
+  const maxRedeemablePoints = Math.min(availablePoints, Math.floor(prices.totalPrice * 10));
+  const effectivePointsUsed = Math.min(appliedPoints, maxRedeemablePoints);
+  const rewardDiscount = Math.round((effectivePointsUsed / 10) * 100) / 100;
+  const payableTotal = Math.max(0, Math.round((prices.totalPrice - rewardDiscount) * 100) / 100);
+
+  const handleApplyPoints = (rawVal) => {
+    const requested = Math.floor(Number(rawVal) || 0);
+    if (requested <= 0) {
+      toast.warning('Enter reward points to redeem.');
+      return;
+    }
+    if (availablePoints <= 0) {
+      toast.warning('You have no reward points available yet.');
+      return;
+    }
+    if (requested > availablePoints) {
+      toast.error(`You only have ${availablePoints} reward points available.`);
+      return;
+    }
+    const capped = Math.min(requested, maxRedeemablePoints);
+    setAppliedPoints(capped);
+    setPointsInput(String(capped));
+    toast.success(`Applied ${capped} points (-₹${(capped / 10).toFixed(2)})!`);
+  };
 
   useEffect(() => {
     const fetchActiveCoupons = async () => {
@@ -137,8 +184,9 @@ export const Checkout = () => {
         itemsPrice: prices.itemsPrice,
         taxPrice: prices.taxPrice,
         shippingPrice: prices.shippingPrice,
-        totalPrice: prices.totalPrice,
-        couponCode
+        totalPrice: payableTotal,
+        couponCode,
+        rewardPointsToRedeem: effectivePointsUsed
       };
 
       const config = {
@@ -167,7 +215,7 @@ export const Checkout = () => {
         // 2. Create Razorpay order on backend (server computes authoritative amount)
         const { data: rzpOrder } = await axios.post(
           '/api/payment/razorpay/order',
-          { orderItems: orderPayload.orderItems, couponCode },
+          { orderItems: orderPayload.orderItems, couponCode, rewardPointsToRedeem: effectivePointsUsed },
           config
         );
 
@@ -192,10 +240,11 @@ export const Checkout = () => {
               const { data } = await axios.post('/api/orders', paidOrderPayload, config);
               setConfirmedOrder({
                 _id: data._id,
-                totalPrice: data.totalPrice ?? prices.totalPrice,
+                totalPrice: data.totalPrice ?? payableTotal,
                 paymentMethod: 'Online',
                 itemCount: data.orderItems?.length || cartItems.length,
-                email: user?.email || ''
+                email: user?.email || '',
+                rewardPointsEarned: data.rewardPointsEarned || 0
               });
               clearCart();
               window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -227,10 +276,11 @@ export const Checkout = () => {
         const { data } = await axios.post('/api/orders', orderPayload, config);
         setConfirmedOrder({
           _id: data._id,
-          totalPrice: data.totalPrice ?? prices.totalPrice,
+          totalPrice: data.totalPrice ?? payableTotal,
           paymentMethod: 'COD',
           itemCount: data.orderItems?.length || cartItems.length,
-          email: user?.email || ''
+          email: user?.email || '',
+          rewardPointsEarned: data.rewardPointsEarned || 0
         });
         clearCart();
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -353,6 +403,11 @@ export const Checkout = () => {
                 ₹{Number(confirmedOrder.totalPrice).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </span>
             </div>
+            {confirmedOrder.rewardPointsEarned > 0 && (
+              <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg py-1.5 px-2.5">
+                <Award size={13} /> You earned {confirmedOrder.rewardPointsEarned} reward points!
+              </div>
+            )}
           </div>
 
           {/* Actions */}
@@ -732,6 +787,71 @@ export const Checkout = () => {
               )}
             </div>
 
+            {/* Reward Points Redemption (10 points = ₹1) */}
+            {user && (
+              <div className="mb-4 pt-3 border-t border-brand-border dark:border-zinc-700">
+                <div className="flex items-center justify-between mb-2">
+                  <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                    <Award size={12} className="text-[#B08D57]" /> Reward Points (10 pts = ₹1)
+                  </label>
+                  <span className="text-[10px] font-bold text-[#0B1A30] dark:text-[#B08D57]">
+                    {availablePoints} pts (₹{(availablePoints / 10).toFixed(2)})
+                  </span>
+                </div>
+
+                {effectivePointsUsed > 0 ? (
+                  <div className="flex items-center justify-between gap-2 bg-[#FAF7F0] dark:bg-zinc-900 border border-[#B08D57]/40 rounded-lg px-3 py-2">
+                    <div className="text-xs font-bold text-[#0B1A30] dark:text-white">
+                      {effectivePointsUsed} pts applied <span className="text-emerald-600">(-₹{rewardDiscount.toFixed(2)})</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAppliedPoints(0);
+                        setPointsInput('');
+                        toast.info('Reward points removed.');
+                      }}
+                      className="text-gray-500 hover:text-red-600 p-1 transition"
+                      aria-label="Remove reward points"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      max={maxRedeemablePoints}
+                      value={pointsInput}
+                      disabled={availablePoints <= 0}
+                      onChange={(e) => setPointsInput(e.target.value)}
+                      placeholder={availablePoints > 0 ? `Max ${maxRedeemablePoints}` : 'No points yet'}
+                      className="flex-1 min-w-0 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 focus:border-[#B08D57] rounded-lg px-3 py-2 text-xs font-semibold outline-none text-[#0B1A30] dark:text-white disabled:opacity-50"
+                    />
+                    {availablePoints > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleApplyPoints(maxRedeemablePoints)}
+                          className="border border-[#B08D57] text-[#0B1A30] dark:text-[#B08D57] hover:bg-[#FAF7F0] dark:hover:bg-zinc-900 px-2.5 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition shrink-0"
+                        >
+                          Max
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleApplyPoints(pointsInput)}
+                          className="bg-[#0B1A30] hover:bg-[#B08D57] hover:text-[#0B1A30] text-white px-3 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider transition shrink-0"
+                        >
+                          Apply
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Calculations breakdown */}
             <div className="space-y-2 text-xs font-semibold text-gray-700 dark:text-gray-300 border-t border-brand-border dark:border-zinc-700 pt-4">
               <div className="flex justify-between">
@@ -752,10 +872,16 @@ export const Checkout = () => {
                 <span>Estimated GST (12%)</span>
                 <span>₹{prices.taxPrice.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
               </div>
+              {rewardDiscount > 0 && (
+                <div className="flex justify-between text-emerald-600">
+                  <span>Reward Points ({effectivePointsUsed} pts)</span>
+                  <span>-₹{rewardDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                </div>
+              )}
               <hr className="border-brand-border dark:border-zinc-700" />
               <div className="flex justify-between text-sm font-bold text-brand-burgundy dark:text-white uppercase">
                 <span>Total Amount</span>
-                <span>₹{prices.totalPrice.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                <span>₹{payableTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
               </div>
             </div>
 

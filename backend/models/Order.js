@@ -18,7 +18,10 @@ const Order = createFirestoreModel('Order', 'orders', {
     trackingNumber: '',
     carrier: '',
     couponCode: '',
-    storeCreditUsed: 0
+    storeCreditUsed: 0,
+    rewardPointsUsed: 0,
+    rewardDiscount: 0,
+    rewardPointsEarned: 0
   }
 });
 
